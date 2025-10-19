@@ -1,0 +1,119 @@
+#include <LiquidCrystal_I2C.h>
+
+// === Definisi Pin ===
+#define LDR_PIN       34  // Pin ADC untuk sensor LDR
+#define LED1_PIN      18  // Pin untuk LED 1
+#define BUTTON1_PIN   27  // Pin tombol 1 (untuk override LED 1)
+
+#define LED2_PIN      19  // Pin untuk LED 2
+#define BUTTON2_PIN   26  // Pin tombol 2 (untuk kontrol LED 2)
+
+// --- Inisialisasi LCD I2C ---
+LiquidCrystal_I2C lcd(0x27, 16, 2); 
+
+// --- Variabel Global ---
+volatile bool manualOffLed1 = false; 
+volatile bool statusLed2 = false;
+
+unsigned long previousMillis = 0;
+const long interval = 500; 
+
+// --- Fungsi Interrupt untuk Tombol 1 ---
+void IRAM_ATTR toggleManualOffLed1() {
+  manualOffLed1 = !manualOffLed1;
+}
+
+// --- Fungsi Interrupt untuk Tombol 2 ---
+void IRAM_ATTR toggleLed2() {
+  statusLed2 = !statusLed2;
+}
+
+void setup() {
+  Serial.begin(115200);
+  
+  // Inisialisasi LCD
+  lcd.init();
+  lcd.backlight();
+
+  // Atur mode pin
+  pinMode(LED1_PIN, OUTPUT);
+  pinMode(LED2_PIN, OUTPUT);
+  pinMode(BUTTON1_PIN, INPUT_PULLUP);
+  pinMode(BUTTON2_PIN, INPUT_PULLUP);
+  
+  // Matikan kedua LED di awal
+  digitalWrite(LED1_PIN, LOW);
+  digitalWrite(LED2_PIN, LOW);
+  
+  // Pasang interrupt
+  attachInterrupt(digitalPinToInterrupt(BUTTON1_PIN), toggleManualOffLed1, FALLING);
+  attachInterrupt(digitalPinToInterrupt(BUTTON2_PIN), toggleLed2, FALLING);
+
+  // Tampilkan pesan awal di LCD
+  lcd.setCursor(0, 0);
+  lcd.print("Sistem Kontrol");
+  lcd.setCursor(0, 1);
+  lcd.print("Lampu ESP32");
+  delay(2000);
+  lcd.clear();
+  Serial.println("Sistem Siap..."); // Pesan awal di Serial Monitor
+}
+
+void loop() {
+  // === Kontrol LED 2 (Respon Instan) ===
+  digitalWrite(LED2_PIN, statusLed2);
+
+  unsigned long currentMillis = millis();
+  if (currentMillis - previousMillis >= interval) {
+    previousMillis = currentMillis;
+
+    // Baca nilai sensor LDR
+    int ldrValue = analogRead(LDR_PIN);
+
+    // --- LOGIKA KONTROL LED 1 ---
+    if (manualOffLed1) {
+        digitalWrite(LED1_PIN, LOW);
+
+    } else {
+      int thresholdGelap = 1500; 
+
+      if (ldrValue < 100) { 
+        digitalWrite(LED1_PIN, LOW);
+      } else if (ldrValue < thresholdGelap) {
+        digitalWrite(LED1_PIN, HIGH);
+      } else {
+        digitalWrite(LED1_PIN, LOW);
+      }
+    }
+
+    // --- Tampilkan Info ke LCD ---
+    lcd.clear();
+    lcd.setCursor(0, 0);
+    lcd.print("Cahaya: ");
+    lcd.print(ldrValue);
+    
+    lcd.setCursor(0, 1);
+    lcd.print("L1:");
+    if (manualOffLed1) {
+      lcd.print("OFF(M)"); 
+    } else {
+      lcd.print("AUTO");
+    }
+
+    lcd.setCursor(9, 1);
+    lcd.print("L2:");
+    lcd.print(statusLed2 ? "ON " : "OFF");
+
+    // === TAMBAHAN: Tampilkan Info ke Serial Monitor ===
+    Serial.print("Nilai ADC LDR: ");
+    Serial.print(ldrValue); // Ini yang menampilkan nilai ADC
+    Serial.print(" | Status L1: ");
+    if (manualOffLed1) {
+      Serial.print("OFF(M)"); 
+    } else {
+      Serial.print("AUTO");
+    }
+    Serial.print(" | Status L2: ");
+    Serial.println(statusLed2 ? "ON" : "OFF"); // println untuk ganti baris
+  }
+}
